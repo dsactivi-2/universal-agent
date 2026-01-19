@@ -168,11 +168,28 @@ class ApiClient {
   }
 
   // ============================================================
+  // HEALTH
+  // ============================================================
+
+  async getHealth(): Promise<{ status: string; timestamp: string; uptime: number }> {
+    const response = await fetch(`${API_BASE}/health`);
+    return response.json();
+  }
+
+  // ============================================================
   // STATS
   // ============================================================
 
   async getStats(): Promise<SystemStats> {
     return this.request<SystemStats>('/api/stats');
+  }
+
+  // ============================================================
+  // TOOL ERRORS
+  // ============================================================
+
+  async getToolErrors(limit = 50): Promise<{ success: boolean; count: number; errors: Array<{ timestamp: string; tool: string; userId?: string; error: string; input?: Record<string, unknown> }> }> {
+    return this.request(`/api/tools/errors?limit=${limit}`);
   }
 
   // ============================================================

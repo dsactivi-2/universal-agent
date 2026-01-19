@@ -33,10 +33,16 @@ import {
   Loader2,
   Activity,
   CheckCircle2,
-  XCircle
+  XCircle,
+  CheckSquare,
+  Square,
+  Layers,
+  Merge,
+  Package
 } from 'lucide-react';
 
 type ActionType = 'analyze' | 'explain' | 'readme' | 'bugs' | 'chat' | 'guide-short' | 'guide-long';
+type MultiRepoActionType = 'refactor' | 'compare' | 'merge-plan' | 'shared-components';
 
 export function GitHubTools() {
   const { language, addBackgroundTask, updateBackgroundTask, backgroundTasks } = useAppStore();
@@ -53,6 +59,11 @@ export function GitHubTools() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'files' | 'commits' | 'actions'>('files');
+
+  // Multi-Repo Selection
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedRepos, setSelectedRepos] = useState<GitHubRepo[]>([]);
+  const [showMultiRepoActions, setShowMultiRepoActions] = useState(false);
 
   // Action states
   const [actionLoading, setActionLoading] = useState(false);
@@ -423,6 +434,173 @@ Formatiere als gut strukturiertes Dokument. Antworte auf ${langName}.`;
     );
   };
 
+  // Multi-Repo Selection Functions
+  const toggleRepoSelection = (repo: GitHubRepo) => {
+    setSelectedRepos(prev => {
+      const isSelected = prev.some(r => r.id === repo.id);
+      if (isSelected) {
+        return prev.filter(r => r.id !== repo.id);
+      } else {
+        return [...prev, repo];
+      }
+    });
+  };
+
+  const isRepoSelected = (repo: GitHubRepo) => {
+    return selectedRepos.some(r => r.id === repo.id);
+  };
+
+  const clearMultiSelection = () => {
+    setSelectedRepos([]);
+    setMultiSelectMode(false);
+    setShowMultiRepoActions(false);
+  };
+
+  const getMultiRepoActionTitle = (action: MultiRepoActionType): string => {
+    switch (action) {
+      case 'refactor': return 'Repos zusammenfuehren';
+      case 'compare': return 'Repos vergleichen';
+      case 'merge-plan': return 'Merge-Plan erstellen';
+      case 'shared-components': return 'Shared Components finden';
+    }
+  };
+
+  // Execute Multi-Repo Action
+  const executeMultiRepoAction = async (action: MultiRepoActionType) => {
+    if (selectedRepos.length < 2) {
+      toast.error('Bitte mindestens 2 Repos auswaehlen');
+      return;
+    }
+
+    const langName = getLanguageName();
+    const repoList = selectedRepos.map(r => `- ${r.fullName} (${r.url})`).join('\n');
+    const repoNames = selectedRepos.map(r => r.name).join(', ');
+
+    let prompt = '';
+    let taskDescription = '';
+
+    switch (action) {
+      case 'refactor':
+        taskDescription = `Refactor: ${repoNames}`;
+        prompt = `Du bist ein Senior Software Architekt. Analysiere diese ${selectedRepos.length} GitHub Repositories und erstelle einen detaillierten Plan um sie in EINE einheitliche App zu refactorn/konsolidieren:
+
+${repoList}
+
+Erstelle einen umfassenden Refactoring-Plan:
+
+1. **Analyse der Repos**
+   - Technologie-Stack jedes Repos
+   - Gemeinsame Abhaengigkeiten
+   - Ueberlappende Funktionalitaeten
+   - Konflikte und Inkompatibilitaeten
+
+2. **Ziel-Architektur**
+   - Empfohlene Projektstruktur
+   - Monorepo vs Single App
+   - Shared Components/Libraries
+   - API/Backend Konsolidierung
+
+3. **Schritt-fuer-Schritt Migrationsplan**
+   - Phase 1: Setup & Grundstruktur
+   - Phase 2: Code Migration
+   - Phase 3: Integration
+   - Phase 4: Testing & Cleanup
+
+4. **Konkrete Aktionen**
+   - Welche Dateien wohin verschieben
+   - Welcher Code zusammengefuehrt wird
+   - Welche Duplikate entfernt werden
+   - Konfigurations-Aenderungen
+
+5. **Risiken & Empfehlungen**
+   - Potentielle Probleme
+   - Breaking Changes
+   - Zeitschaetzung
+
+Antworte auf ${langName}. Sei so konkret und ausfuehrlich wie moeglich.`;
+        break;
+
+      case 'compare':
+        taskDescription = `Vergleich: ${repoNames}`;
+        prompt = `Vergleiche diese ${selectedRepos.length} GitHub Repositories:
+
+${repoList}
+
+Analysiere und vergleiche:
+1. Technologie-Stacks
+2. Projektstrukturen
+3. Code-Qualitaet
+4. Gemeinsame Patterns
+5. Unterschiede in der Implementierung
+6. Welches Repo hat die beste Struktur?
+
+Antworte auf ${langName}.`;
+        break;
+
+      case 'merge-plan':
+        taskDescription = `Merge-Plan: ${repoNames}`;
+        prompt = `Erstelle einen detaillierten Merge-Plan fuer diese Repositories:
+
+${repoList}
+
+Der Plan soll enthalten:
+1. Reihenfolge der Migration
+2. Welches Repo als Basis dient
+3. Konkrete Git-Befehle/Schritte
+4. Wie Konflikte geloest werden
+5. Testing-Strategie
+
+Antworte auf ${langName}.`;
+        break;
+
+      case 'shared-components':
+        taskDescription = `Shared Components: ${repoNames}`;
+        prompt = `Analysiere diese Repositories und identifiziere Code der geteilt werden kann:
+
+${repoList}
+
+Finde:
+1. Gemeinsame UI-Komponenten
+2. Shared Utilities/Helpers
+3. Gemeinsame Types/Interfaces
+4. Wiederverwendbare Services
+5. Empfehlungen fuer eine Shared Library
+
+Antworte auf ${langName}.`;
+        break;
+    }
+
+    try {
+      const task = await api.createTask(prompt, undefined, language);
+
+      addBackgroundTask({
+        title: getMultiRepoActionTitle(action),
+        description: taskDescription,
+        source: 'github',
+        metadata: {
+          taskId: task.id,
+          action: `multi-${action}`,
+          repos: selectedRepos.map(r => r.fullName)
+        }
+      });
+
+      toast.success(`Multi-Repo Task gestartet: ${getMultiRepoActionTitle(action)}`, {
+        duration: 3000,
+        icon: '🚀'
+      });
+
+    } catch (e) {
+      toast.error(`Fehler: ${e instanceof Error ? e.message : 'Unbekannter Fehler'}`);
+    }
+  };
+
+  // Get multi-repo tasks
+  const getMultiRepoTasks = () => {
+    return backgroundTasks.filter((t: BackgroundTask) =>
+      t.source === 'github' && (t.metadata?.action as string)?.startsWith('multi-')
+    );
+  };
+
   // Not connected
   if (!connected) {
     return (
@@ -505,56 +683,266 @@ Formatiere als gut strukturiertes Dokument. Antworte auf ${langName}.`;
         </Card>
       )}
 
+      {/* Multi-Repo Selection Panel */}
+      {multiSelectMode && selectedRepos.length > 0 && (
+        <Card className="p-4 border-primary-500 bg-primary-50 dark:bg-primary-900/20">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <Layers className="w-5 h-5 text-primary-500" />
+              <h3 className="font-semibold">
+                {selectedRepos.length} Repos ausgewaehlt
+              </h3>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setShowMultiRepoActions(true)}
+                disabled={selectedRepos.length < 2}
+              >
+                <Sparkles className="w-4 h-4 mr-1" />
+                AI Aktionen
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearMultiSelection}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+
+          {/* Selected Repos Tags */}
+          <div className="flex flex-wrap gap-2">
+            {selectedRepos.map(repo => (
+              <span
+                key={repo.id}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-primary-100 dark:bg-primary-800 text-primary-700 dark:text-primary-200 text-sm"
+              >
+                {repo.name}
+                <button
+                  onClick={() => toggleRepoSelection(repo)}
+                  className="hover:text-red-500"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+
+          {selectedRepos.length < 2 && (
+            <p className="mt-2 text-sm text-dark-500">
+              Waehle mindestens 2 Repos aus fuer Multi-Repo Aktionen
+            </p>
+          )}
+        </Card>
+      )}
+
+      {/* Multi-Repo Actions Modal */}
+      {showMultiRepoActions && (
+        <Card className="p-6 border-2 border-primary-500">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-bold flex items-center gap-2">
+              <Merge className="w-6 h-6 text-primary-500" />
+              Multi-Repo Aktionen
+            </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowMultiRepoActions(false)}
+            >
+              <X className="w-5 h-5" />
+            </Button>
+          </div>
+
+          <p className="text-dark-500 mb-4">
+            Ausgewaehlte Repos: {selectedRepos.map(r => r.name).join(', ')}
+          </p>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Button
+              data-testid="multi_action_refactor"
+              onClick={() => executeMultiRepoAction('refactor')}
+              variant="primary"
+              className="flex-col h-32 text-center"
+            >
+              <Package className="w-8 h-8 mb-2" />
+              <span className="font-bold">Zu einer App refactorn</span>
+              <span className="text-xs opacity-80 mt-1">Erstellt Migrations-Plan</span>
+            </Button>
+
+            <Button
+              data-testid="multi_action_compare"
+              onClick={() => executeMultiRepoAction('compare')}
+              variant="secondary"
+              className="flex-col h-32 text-center"
+            >
+              <Search className="w-8 h-8 mb-2" />
+              <span className="font-bold">Repos vergleichen</span>
+              <span className="text-xs opacity-80 mt-1">Analysiert Unterschiede</span>
+            </Button>
+
+            <Button
+              data-testid="multi_action_merge_plan"
+              onClick={() => executeMultiRepoAction('merge-plan')}
+              variant="secondary"
+              className="flex-col h-32 text-center"
+            >
+              <Merge className="w-8 h-8 mb-2" />
+              <span className="font-bold">Merge-Plan erstellen</span>
+              <span className="text-xs opacity-80 mt-1">Git-Befehle & Schritte</span>
+            </Button>
+
+            <Button
+              data-testid="multi_action_shared"
+              onClick={() => executeMultiRepoAction('shared-components')}
+              variant="secondary"
+              className="flex-col h-32 text-center"
+            >
+              <Layers className="w-8 h-8 mb-2" />
+              <span className="font-bold">Shared Components</span>
+              <span className="text-xs opacity-80 mt-1">Findet gemeinsamen Code</span>
+            </Button>
+          </div>
+
+          {/* Running Multi-Repo Tasks */}
+          {getMultiRepoTasks().length > 0 && (
+            <div className="mt-6">
+              <h4 className="font-semibold mb-3 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-blue-500" />
+                Laufende Multi-Repo Tasks
+              </h4>
+              <div className="space-y-3 max-h-64 overflow-y-auto">
+                {getMultiRepoTasks().map((task: BackgroundTask) => (
+                  <div
+                    key={task.id}
+                    className="p-3 rounded-lg border border-dark-200 dark:border-dark-700 bg-dark-50 dark:bg-dark-800/50"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {task.status === 'running' || task.status === 'pending' ? (
+                          <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
+                        ) : task.status === 'completed' ? (
+                          <CheckCircle2 className="w-4 h-4 text-green-500" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-red-500" />
+                        )}
+                        <span className="font-medium">{task.title}</span>
+                      </div>
+                      <Badge
+                        variant={
+                          task.status === 'completed' ? 'success' :
+                          task.status === 'failed' ? 'error' :
+                          task.status === 'running' ? 'info' : 'warning'
+                        }
+                      >
+                        {task.status === 'pending' ? 'Wartend' :
+                         task.status === 'running' ? 'Laeuft' :
+                         task.status === 'completed' ? 'Fertig' : 'Fehlgeschlagen'}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-dark-500 mt-1">{task.description}</p>
+                    {task.status === 'completed' && task.result && (
+                      <div className="mt-3 p-3 bg-dark-100 dark:bg-dark-900 rounded-lg">
+                        <pre className="whitespace-pre-wrap font-sans text-sm max-h-48 overflow-auto">
+                          {task.result}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Repo List or Repo Details */}
       {!selectedRepo ? (
         <Card className="p-4">
-          <h3 className="text-lg font-semibold mb-4">Deine Repositories</h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold">Deine Repositories</h3>
+            <Button
+              data-testid="tools_button_multi_select"
+              onClick={() => setMultiSelectMode(!multiSelectMode)}
+              variant={multiSelectMode ? 'primary' : 'secondary'}
+              size="sm"
+            >
+              {multiSelectMode ? (
+                <>
+                  <CheckSquare className="w-4 h-4 mr-1" />
+                  Multi-Select aktiv
+                </>
+              ) : (
+                <>
+                  <Square className="w-4 h-4 mr-1" />
+                  Multi-Select
+                </>
+              )}
+            </Button>
+          </div>
 
           <div className="space-y-2 max-h-[600px] overflow-y-auto">
             {repos.map((repo) => (
-              <button
+              <div
                 key={repo.id}
                 data-testid={`tools_repo_${repo.name}`}
-                onClick={() => selectRepo(repo)}
-                className="w-full text-left p-4 rounded-lg border border-dark-200 dark:border-dark-700 hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-colors"
+                onClick={() => multiSelectMode ? toggleRepoSelection(repo) : selectRepo(repo)}
+                className={`w-full text-left p-4 rounded-lg border transition-colors cursor-pointer ${
+                  isRepoSelected(repo)
+                    ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                    : 'border-dark-200 dark:border-dark-700 hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20'
+                }`}
               >
                 <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      {repo.private ? (
-                        <Lock className="w-4 h-4 text-dark-400" />
-                      ) : (
-                        <Globe className="w-4 h-4 text-dark-400" />
-                      )}
-                      <span className="font-medium">{repo.name}</span>
-                      {repo.language && (
-                        <span className="text-xs px-2 py-0.5 rounded bg-dark-100 dark:bg-dark-800 text-dark-600 dark:text-dark-400">
-                          {repo.language}
-                        </span>
-                      )}
-                    </div>
-                    {repo.description && (
-                      <p className="text-sm text-dark-500 mt-1 line-clamp-2">
-                        {repo.description}
-                      </p>
+                  <div className="flex items-start gap-3">
+                    {multiSelectMode && (
+                      <div className="mt-1">
+                        {isRepoSelected(repo) ? (
+                          <CheckSquare className="w-5 h-5 text-primary-500" />
+                        ) : (
+                          <Square className="w-5 h-5 text-dark-400" />
+                        )}
+                      </div>
                     )}
-                    <div className="flex items-center gap-4 mt-2 text-sm text-dark-400">
-                      <span className="flex items-center gap-1">
-                        <Star className="w-4 h-4" />
-                        {repo.stars}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <GitFork className="w-4 h-4" />
-                        {repo.forks}
-                      </span>
-                      <span>
-                        Aktualisiert: {new Date(repo.updatedAt).toLocaleDateString('de')}
-                      </span>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        {repo.private ? (
+                          <Lock className="w-4 h-4 text-dark-400" />
+                        ) : (
+                          <Globe className="w-4 h-4 text-dark-400" />
+                        )}
+                        <span className="font-medium">{repo.name}</span>
+                        {repo.language && (
+                          <span className="text-xs px-2 py-0.5 rounded bg-dark-100 dark:bg-dark-800 text-dark-600 dark:text-dark-400">
+                            {repo.language}
+                          </span>
+                        )}
+                      </div>
+                      {repo.description && (
+                        <p className="text-sm text-dark-500 mt-1 line-clamp-2">
+                          {repo.description}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-4 mt-2 text-sm text-dark-400">
+                        <span className="flex items-center gap-1">
+                          <Star className="w-4 h-4" />
+                          {repo.stars}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <GitFork className="w-4 h-4" />
+                          {repo.forks}
+                        </span>
+                        <span>
+                          Aktualisiert: {new Date(repo.updatedAt).toLocaleDateString('de')}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-dark-400" />
+                  {!multiSelectMode && <ChevronRight className="w-5 h-5 text-dark-400" />}
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         </Card>

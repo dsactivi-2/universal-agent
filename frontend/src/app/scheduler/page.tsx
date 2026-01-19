@@ -18,7 +18,9 @@ import {
   Calendar,
   CheckCircle,
   XCircle,
-  RefreshCw
+  RefreshCw,
+  Edit3,
+  Zap
 } from 'lucide-react';
 
 export default function SchedulerPage() {
@@ -27,6 +29,8 @@ export default function SchedulerPage() {
   const [executions, setExecutions] = useState<JobExecution[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [running, setRunning] = useState(false);
 
   // Form state for new job
   const [newJob, setNewJob] = useState({
@@ -36,6 +40,16 @@ export default function SchedulerPage() {
     milliseconds: 3600000,     // for interval (1 hour default)
     at: '',                    // for once
     jobType: 'task' as 'task' | 'workflow' | 'webhook' | 'command',
+    task: ''
+  });
+
+  // Form state for editing job
+  const [editJob, setEditJob] = useState({
+    name: '',
+    scheduleType: 'cron' as 'cron' | 'interval' | 'once',
+    expression: '0 * * * *',
+    milliseconds: 3600000,
+    at: '',
     task: ''
   });
 
@@ -138,6 +152,70 @@ export default function SchedulerPage() {
     }
   }
 
+  function openEditModal(job: ScheduledJob) {
+    // Populate edit form with current job data
+    const scheduleType = job.schedule.type;
+    setEditJob({
+      name: job.name,
+      scheduleType,
+      expression: scheduleType === 'cron' ? (job.schedule as { expression: string }).expression : '0 * * * *',
+      milliseconds: scheduleType === 'interval' ? (job.schedule as { milliseconds: number }).milliseconds : 3600000,
+      at: scheduleType === 'once' ? (job.schedule as { at: string }).at : '',
+      task: (job.config as { message?: string })?.message || ''
+    });
+    setShowEdit(true);
+  }
+
+  async function handleEdit() {
+    if (!selectedJob) return;
+
+    try {
+      // Build schedule object based on type
+      let schedule: Schedule;
+      if (editJob.scheduleType === 'cron') {
+        schedule = { type: 'cron', expression: editJob.expression };
+      } else if (editJob.scheduleType === 'interval') {
+        schedule = { type: 'interval', milliseconds: editJob.milliseconds };
+      } else {
+        schedule = { type: 'once', at: editJob.at || new Date().toISOString() };
+      }
+
+      const config: JobConfig = {
+        type: 'task',
+        message: editJob.task,
+      };
+
+      const updated = await api.updateJob(selectedJob.id, {
+        name: editJob.name,
+        schedule,
+        config,
+      });
+
+      setJobs(jobs.map((j) => (j.id === selectedJob.id ? updated : j)));
+      setSelectedJob(updated);
+      setShowEdit(false);
+    } catch (error) {
+      console.error('Edit failed:', error);
+    }
+  }
+
+  async function handleRunNow() {
+    if (!selectedJob) return;
+
+    setRunning(true);
+    try {
+      const execution = await api.runJob(selectedJob.id);
+      // Reload executions to show the new one
+      await loadExecutions(selectedJob.id);
+      // Update job run count
+      await loadJobs();
+    } catch (error) {
+      console.error('Run failed:', error);
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
     <div className="min-h-screen">
       <Header title="Scheduler" subtitle="Manage scheduled jobs and automation" />
@@ -211,6 +289,32 @@ export default function SchedulerPage() {
                       </p>
                     </div>
                     <div className="flex gap-2">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleRunNow}
+                        disabled={running}
+                      >
+                        {running ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
+                            Running...
+                          </>
+                        ) : (
+                          <>
+                            <Zap className="w-4 h-4 mr-1" />
+                            Run Now
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => openEditModal(selectedJob)}
+                      >
+                        <Edit3 className="w-4 h-4 mr-1" />
+                        Edit
+                      </Button>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -430,6 +534,94 @@ export default function SchedulerPage() {
                   Cancel
                 </Button>
                 <Button onClick={handleCreate}>Create Job</Button>
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {/* Edit Job Modal */}
+        {showEdit && selectedJob && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <Card className="w-full max-w-md">
+              <h3 className="text-lg font-semibold text-dark-900 dark:text-white mb-4">
+                Edit Scheduled Job
+              </h3>
+
+              <div className="space-y-4">
+                <Input
+                  label="Job Name"
+                  value={editJob.name}
+                  onChange={(e) => setEditJob({ ...editJob, name: e.target.value })}
+                  placeholder="Daily backup"
+                />
+
+                <div>
+                  <label className="block text-sm font-medium text-dark-700 dark:text-dark-300 mb-1">
+                    Schedule Type
+                  </label>
+                  <select
+                    value={editJob.scheduleType}
+                    onChange={(e) => setEditJob({ ...editJob, scheduleType: e.target.value as 'cron' | 'interval' | 'once' })}
+                    className="w-full rounded-lg border border-dark-200 dark:border-dark-700 bg-white dark:bg-dark-800 px-4 py-2 text-dark-900 dark:text-white"
+                  >
+                    <option value="cron">Cron</option>
+                    <option value="interval">Interval</option>
+                    <option value="once">Once</option>
+                  </select>
+                </div>
+
+                {editJob.scheduleType === 'cron' && (
+                  <Input
+                    label="Cron Expression"
+                    value={editJob.expression}
+                    onChange={(e) => setEditJob({ ...editJob, expression: e.target.value })}
+                    placeholder="0 * * * * (every hour)"
+                  />
+                )}
+
+                {editJob.scheduleType === 'interval' && (
+                  <div>
+                    <label className="block text-sm font-medium text-dark-700 dark:text-dark-300 mb-1">
+                      Interval (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={Math.round(editJob.milliseconds / 60000)}
+                      onChange={(e) => setEditJob({ ...editJob, milliseconds: parseInt(e.target.value) * 60000 || 60000 })}
+                      className="w-full rounded-lg border border-dark-200 dark:border-dark-700 bg-white dark:bg-dark-800 px-4 py-2 text-dark-900 dark:text-white"
+                      placeholder="60"
+                    />
+                  </div>
+                )}
+
+                {editJob.scheduleType === 'once' && (
+                  <div>
+                    <label className="block text-sm font-medium text-dark-700 dark:text-dark-300 mb-1">
+                      Run At
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={editJob.at ? editJob.at.slice(0, 16) : ''}
+                      onChange={(e) => setEditJob({ ...editJob, at: new Date(e.target.value).toISOString() })}
+                      className="w-full rounded-lg border border-dark-200 dark:border-dark-700 bg-white dark:bg-dark-800 px-4 py-2 text-dark-900 dark:text-white"
+                    />
+                  </div>
+                )}
+
+                <Input
+                  label="Task"
+                  value={editJob.task}
+                  onChange={(e) => setEditJob({ ...editJob, task: e.target.value })}
+                  placeholder="Generate daily report"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 mt-6">
+                <Button variant="secondary" onClick={() => setShowEdit(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={handleEdit}>Save Changes</Button>
               </div>
             </Card>
           </div>

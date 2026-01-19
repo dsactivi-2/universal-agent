@@ -1,17 +1,59 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Header } from '@/components/layout/Header';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Badge } from '@/components/ui/Badge';
 import { useAppStore, type Language } from '@/stores/app-store';
-import { Sun, Moon, Monitor, Key, Bell, Database, Shield, Globe } from 'lucide-react';
+import { api } from '@/lib/api';
+import { Sun, Moon, Monitor, Key, Bell, Database, Shield, Globe, Activity, RefreshCw, CheckCircle, XCircle, Clock } from 'lucide-react';
+
+interface HealthData {
+  status: string;
+  timestamp: string;
+  uptime: number;
+}
 
 export default function SettingsPage() {
   const { theme, setTheme, language, setLanguage, addNotification } = useAppStore();
   const [apiKey, setApiKey] = useState('');
   const [saving, setSaving] = useState(false);
+  const [health, setHealth] = useState<HealthData | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
+
+  const checkHealth = async () => {
+    setHealthLoading(true);
+    setHealthError(null);
+    try {
+      const data = await api.getHealth();
+      setHealth(data);
+      setLastChecked(new Date());
+    } catch (error) {
+      setHealthError(error instanceof Error ? error.message : 'Connection failed');
+      setHealth(null);
+    }
+    setHealthLoading(false);
+  };
+
+  useEffect(() => {
+    checkHealth();
+    // Auto-refresh every 30 seconds
+    const interval = setInterval(checkHealth, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const formatUptime = (seconds: number) => {
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+    if (hours > 0) return `${hours}h ${minutes}m`;
+    return `${minutes}m`;
+  };
 
   const themes = [
     { id: 'light', name: 'Light', icon: Sun },
@@ -50,6 +92,91 @@ export default function SettingsPage() {
       <Header title="Settings" subtitle="Configure your agent system" />
 
       <div className="p-6 max-w-3xl space-y-6">
+        {/* Health Check */}
+        <Card>
+          <div className="flex items-center justify-between mb-4">
+            <CardHeader
+              title="System Health"
+              subtitle="Backend connection status"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={checkHealth}
+              loading={healthLoading}
+              data-testid="settings_button_health_refresh"
+            >
+              <RefreshCw className="w-4 h-4 mr-1" />
+              Refresh
+            </Button>
+          </div>
+
+          {healthError ? (
+            <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+              <div className="flex items-center gap-3">
+                <XCircle className="w-6 h-6 text-red-500" />
+                <div>
+                  <p className="font-medium text-red-700 dark:text-red-300">Connection Failed</p>
+                  <p className="text-sm text-red-600 dark:text-red-400">{healthError}</p>
+                </div>
+              </div>
+            </div>
+          ) : health ? (
+            <div className="space-y-4">
+              {/* Status Banner */}
+              <div className="flex items-center gap-3 p-4 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
+                <CheckCircle className="w-6 h-6 text-green-500" />
+                <div>
+                  <p className="font-medium text-green-700 dark:text-green-300">Backend Online</p>
+                  <p className="text-sm text-green-600 dark:text-green-400">All systems operational</p>
+                </div>
+                <div className="ml-auto">
+                  <Badge variant="success">
+                    {health.status}
+                  </Badge>
+                </div>
+              </div>
+
+              {/* Stats Grid */}
+              <div className="grid grid-cols-3 gap-4">
+                <div className="p-3 rounded-lg bg-dark-50 dark:bg-dark-800/50">
+                  <div className="flex items-center gap-2 text-dark-500 mb-1">
+                    <Activity className="w-4 h-4" />
+                    <span className="text-xs">Status</span>
+                  </div>
+                  <p className="font-semibold text-dark-900 dark:text-white capitalize">{health.status}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-dark-50 dark:bg-dark-800/50">
+                  <div className="flex items-center gap-2 text-dark-500 mb-1">
+                    <Clock className="w-4 h-4" />
+                    <span className="text-xs">Uptime</span>
+                  </div>
+                  <p className="font-semibold text-dark-900 dark:text-white">{formatUptime(health.uptime)}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-dark-50 dark:bg-dark-800/50">
+                  <div className="flex items-center gap-2 text-dark-500 mb-1">
+                    <RefreshCw className="w-4 h-4" />
+                    <span className="text-xs">Last Check</span>
+                  </div>
+                  <p className="font-semibold text-dark-900 dark:text-white">
+                    {lastChecked ? lastChecked.toLocaleTimeString('de-DE') : '-'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Server Timestamp */}
+              <p className="text-xs text-dark-400 text-right">
+                Server Zeit: {new Date(health.timestamp).toLocaleString('de-DE')}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center py-8">
+              <RefreshCw className="w-6 h-6 animate-spin text-primary-500" />
+              <span className="ml-2 text-dark-500">Checking health...</span>
+            </div>
+          )}
+        </Card>
+
         {/* Appearance */}
         <Card>
           <CardHeader

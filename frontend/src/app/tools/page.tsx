@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { FileTools, CodeTools, GitTools, DataTools, ChartTools, GitHubTools } from '@/components/tools';
+import { FileTools, CodeTools, GitTools, DataTools, ChartTools, GitHubTools, ErrorLogViewer } from '@/components/tools';
 import {
   File,
   Code,
@@ -11,7 +11,8 @@ import {
   BarChart3,
   Search,
   Wrench,
-  Github
+  Github,
+  AlertCircle
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
@@ -24,7 +25,8 @@ const TABS = [
   { id: 'git', label: 'Git', icon: GitBranch },
   { id: 'github', label: 'GitHub', icon: Github },
   { id: 'data', label: 'Daten', icon: Database },
-  { id: 'chart', label: 'Diagramme', icon: BarChart3 }
+  { id: 'chart', label: 'Diagramme', icon: BarChart3 },
+  { id: 'errors', label: 'Fehler-Log', icon: AlertCircle }
 ];
 
 export default function ToolsPage() {
@@ -59,6 +61,8 @@ export default function ToolsPage() {
         return <DataTools />;
       case 'chart':
         return <ChartTools />;
+      case 'errors':
+        return <ErrorLogViewer />;
       default:
         return <FileTools />;
     }
